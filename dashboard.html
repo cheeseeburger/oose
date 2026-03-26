@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Dashboard - Distributed Notes</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: #f4f7f6; margin: 0; padding: 20px; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: #2c3e50; color: white; padding: 15px 25px; border-radius: 8px; margin-bottom: 20px; }
+        .header a { color: #e74c3c; text-decoration: none; font-weight: bold; background: white; padding: 5px 15px; border-radius: 5px;}
+        
+        /* Dynamic Grid to handle columns cleanly */
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; align-items: start; }
+        .column { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        
+        .note-card { border: 1px solid #e0e0e0; padding: 15px; margin-bottom: 15px; border-radius: 6px; background: #fafafa; }
+        .public-card { background: #f0f8ff; border-color: #bbdefb; }
+        
+        input[type="text"], textarea, select { width: 100%; padding: 10px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        button { padding: 8px 15px; background-color: #27ae60; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; width: 100%; margin-bottom: 5px;}
+        .edit-btn { background-color: #f39c12; }
+        .share-btn { background-color: #2980b9; }
+        
+        .share-controls { display: flex; gap: 5px; }
+        .share-controls input { flex: 2; margin-bottom: 0;}
+        .share-controls select { flex: 1; margin-bottom: 0;}
+        .share-controls button { flex: 1; margin-bottom: 0;}
+        
+        .flash { background: #ffcccc; color: #c0392b; padding: 10px; border-radius: 5px; margin-bottom: 15px; text-align: center; font-weight: bold;}
+        .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; color: white; margin-bottom: 10px;}
+        .badge-private { background-color: #7f8c8d; }
+        .badge-public { background-color: #3498db; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h2>Dashboard | {{ username }}</h2>
+        <a href="{{ url_for('logout') }}">Logout</a>
+    </div>
+
+    {% with messages = get_flashed_messages() %}
+      {% if messages %}
+        <div class="flash">{{ messages[0] }}</div>
+      {% endif %}
+    {% endwith %}
+
+    <div class="grid">
+        <div class="column">
+            <h3>📝 Create New Note</h3>
+            <form action="{{ url_for('add_note') }}" method="POST">
+                <input type="text" name="title" placeholder="Note Title" required>
+                <textarea name="content" rows="6" placeholder="Write your note here..." required></textarea>
+                <select name="visibility">
+                    <option value="private">Private (Only Me & Collaborators)</option>
+                    <option value="public">Public (Everyone can view)</option>
+                </select>
+                <button type="submit">Save Note</button>
+            </form>
+        </div>
+
+        <div class="column">
+            <h3>📁 My Notes</h3>
+            {% for note in my_notes %}
+            <div class="note-card">
+                <span class="badge {% if note.visibility == 'public' %}badge-public{% else %}badge-private{% endif %}">
+                    {{ note.visibility | upper }}
+                </span>
+                <form action="{{ url_for('edit_note', note_id=note.id) }}" method="POST">
+                    <input type="text" name="title" value="{{ note.title }}" required>
+                    <textarea name="content" rows="4" required>{{ note.content }}</textarea>
+                    <select name="visibility">
+                        <option value="private" {% if note.visibility == 'private' %}selected{% endif %}>Private</option>
+                        <option value="public" {% if note.visibility == 'public' %}selected{% endif %}>Public</option>
+                    </select>
+                    <button type="submit" class="edit-btn">Update Note</button>
+                </form>
+                
+                <hr>
+                
+                <form action="{{ url_for('share_note', note_id=note.id) }}" method="POST">
+                    <label style="font-size: 14px; font-weight: bold;">Share with user:</label>
+                    <div class="share-controls">
+                        <input list="userList" name="collaborator_username" placeholder="Search username..." required autocomplete="off">
+                        <datalist id="userList">
+                            {% for user in all_users if user != username %}
+                                <option value="{{ user }}">
+                            {% endfor %}
+                        </datalist>
+                        
+                        <select name="permission_level" required>
+                            <option value="view">View</option>
+                            <option value="edit">Edit</option>
+                        </select>
+                        <button type="submit" class="share-btn">Add</button>
+                    </div>
+                </form>
+
+                <div style="margin-top: 10px; font-size: 13px;">
+                    <strong>Access List:</strong>
+                    {% if note.collaborators %}
+                        <ul>
+                        {% for user, perm in note.collaborators.items() %}
+                            <li>{{ user }} - <em>{{ perm | upper }}</em></li>
+                        {% endfor %}
+                        </ul>
+                    {% else %}
+                        <span style="color: gray;">No one yet</span>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p style="color: gray;">You haven't created any notes yet.</p>
+            {% endfor %}
+        </div>
+
+        <div class="column">
+            <h3>🤝 Shared With Me</h3>
+            {% for note in shared_notes %}
+            <div class="note-card">
+                <p style="margin: 0 0 10px 0;"><strong>Owner:</strong> {{ note.owner }}</p>
+                <span class="badge badge-private">Permission: {{ note.my_permission | upper }}</span>
+
+                {% if note.my_permission == 'edit' %}
+                    <form action="{{ url_for('edit_note', note_id=note.id) }}" method="POST">
+                        <input type="text" name="title" value="{{ note.title }}" required>
+                        <textarea name="content" rows="4" required>{{ note.content }}</textarea>
+                        <button type="submit" class="edit-btn">Collaborate & Save</button>
+                    </form>
+                
+                {% else %}
+                    <div style="background: #eee; padding: 10px; border-radius: 4px;">
+                        <h4 style="margin-top: 0;">{{ note.title }}</h4>
+                        <p style="white-space: pre-wrap; font-family: monospace;">{{ note.content }}</p>
+                    </div>
+                {% endif %}
+            </div>
+            {% else %}
+            <p style="color: gray;">No one has shared notes with you.</p>
+            {% endfor %}
+        </div>
+
+        <div class="column">
+            <h3>🌍 Public Notes</h3>
+            {% for note in public_notes %}
+            <div class="note-card public-card">
+                <p style="margin: 0 0 5px 0;"><strong>Author:</strong> {{ note.owner }}</p>
+                <h4 style="margin: 5px 0;">{{ note.title }}</h4>
+                <div style="background: white; padding: 10px; border-radius: 4px; border: 1px solid #ddd;">
+                    <p style="margin: 0; white-space: pre-wrap; font-family: monospace;">{{ note.content }}</p>
+                </div>
+            </div>
+            {% else %}
+            <p style="color: gray;">No public notes available.</p>
+            {% endfor %}
+        </div>
+    </div>
+
+</body>
+</html>
